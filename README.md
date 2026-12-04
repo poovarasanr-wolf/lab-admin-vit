@@ -89,6 +89,17 @@ Runtime-generated data (not part of the source tree) is written next to the EXE 
 ---
 
 ## Setup & usage
+ QUICK CONFIGURATION for All Client PCs:
+   1. Open PowerShell as Administrator:
+      - Press Win + X and select "Terminal (Admin)" or "Windows PowerShell (Admin)".
+
+   2. Verify the current network profile:
+         Get-NetConnectionProfile
+
+   * If NetworkCategory is set to "Public", change it to "Private" (replace <InterfaceIndex> with the index shown in the output above):
+        
+        Set-NetConnectionProfile -InterfaceIndex <InterfaceIndex> -NetworkCategory Private
+
 
 ### 1. Prerequisites
 
