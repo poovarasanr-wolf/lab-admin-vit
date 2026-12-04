@@ -1,0 +1,86 @@
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Testing / tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# ---------------------------------------------------------------------------
+# PyInstaller / generated binaries and installer output
+# ---------------------------------------------------------------------------
+*.spec
+exe/
+Output/
+installer EXE/
+*.manifest
+
+# ---------------------------------------------------------------------------
+# Secrets and environment files
+# ---------------------------------------------------------------------------
+.env
+.env.*
+*.env
+credentials.dat
+*.pfx
+*.p12
+*.key
+*.pem
+
+# ---------------------------------------------------------------------------
+# Runtime-generated data
+# ---------------------------------------------------------------------------
+Screenshots/
+CrashLog_*.txt
+LabAdminVIT_Audit_*.txt
+LabAdminVIT_Inventory_*.csv
+temp_hosts_deploy.txt
+
+# ---------------------------------------------------------------------------
+# Editor / OS noise
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store

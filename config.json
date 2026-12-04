@@ -1,0 +1,118 @@
+{
+    "user": "admin",
+    "pass": "",
+    "target_mode": "ip_range",
+    "only_online": false,
+    "subnet": "172.16.9.",
+    "start_ip": "2",
+    "end_ip": "71",
+    "pcs_file": "PCs.txt",
+    "src": "",
+    "deploy_dest": "Users\\student\\Desktop",
+    "clean_user": "student",
+    "clean_excl": "",
+    "clean_folders": {
+        "Desktop": false,
+        "Documents": false,
+        "Downloads": false,
+        "Pictures": false,
+        "Music": false,
+        "Videos": false
+    },
+    "clean_root": false,
+    "clean_user_temp": false,
+    "clean_win_temp": false,
+    "clean_recycle_bin": false,
+    "delete_path": "Users\\student\\Downloads\\unwanted.exe",
+    "remote_msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+    "script_path": "",
+    "installer_switches": "/S",
+    "kiosk_url": "https://vit.ac.in",
+    "kiosk_browser": "Chrome Kiosk",
+    "exe_launch": "chrome.exe",
+    "exe_args": "",
+    "proc_name": "chrome.exe",
+    "schedules": [
+        {
+            "task": "Profile Cleanup",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        },
+        {
+            "task": "Popup Message",
+            "hour": "06",
+            "min": "00",
+            "ampm": "PM",
+            "msg": "LAB SESSION ENDING SOON, Please save your work and log off.",
+            "enable": false
+        }
+    ],
+    "mac_cache": {}
+}
