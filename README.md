@@ -6,6 +6,23 @@
 - `config.json`: Default configuration for `172.16.9.2`–`71` and `student` user profile.
 - `build_all.bat`: One-click build script to compile `Lab-Admin(VIT).exe` and `Lab-Admin(VIT)_v2.0_Setup.exe`.
 
+Built by **POOVARASAN R — SMARTS LAB (VIT Chennai)**.
+
 ## Build Instructions
-1. Place `Lab-Admin-VIT.ico` in the same extracted folder.
+1. Place `Lab-Admin-VIT1.ico` in the same extracted folder.
 2. Run `build_all.bat` (or run PyInstaller + Inno Setup Compiler manually).
+
+## Quick configuration for all client PCs
+
+From the remote commit `4b45797` ("Add quick configuration instructions for client PCs"). Run these on each client PC before using the console:
+
+1. Open PowerShell as Administrator:
+   - Press `Win + X` and select "Terminal (Admin)" or "Windows PowerShell (Admin)".
+2. Verify the current network profile:
+   ```powershell
+   Get-NetConnectionProfile
+   ```
+3. If `NetworkCategory` is `Public`, change it to `Private` (replace `<InterfaceIndex>` with the index shown in the output above):
+   ```powershell
+   Set-NetConnectionProfile -InterfaceIndex <InterfaceIndex> -NetworkCategory Private
+   ```
