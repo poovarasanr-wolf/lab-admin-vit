@@ -603,14 +603,26 @@ def normalize_hosts(text):
 def invoke_winrm(target, user, password, ps_script_block, timeout=180):
     """
     Executes a PowerShell script block on a remote Workgroup PC via WinRM.
-    Uses Base64 EncodedCommand to completely eliminate nested quote escaping bugs.
+    Explicitly imports Microsoft.PowerShell.Security and uses 64-bit Windows PowerShell
+    with Base64 EncodedCommand to avoid module autoload or quote-escaping issues.
     """
     full_user = f"{target}\\{user}" if "\\" not in user else user
     safe_pass = password.replace("'", "''")
     safe_user = full_user.replace("'", "''")
 
+    ps_exe = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    if not os.path.exists(ps_exe):
+        ps_exe = "powershell.exe"
+
     wrapper = f"""
 $ErrorActionPreference = 'Stop'
+try {{
+    Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+}} catch {{
+    try {{
+        [System.Reflection.Assembly]::LoadWithPartialName('System.Security') | Out-Null
+    }} catch {{}}
+}}
 $secPass = ConvertTo-SecureString '{safe_pass}' -AsPlainText -Force
 $cred = New-Object System.Management.Automation.PSCredential('{safe_user}', $secPass)
 $so = New-PSSessionOption -SkipCACheck -SkipCNCheck -SkipRevocationCheck
@@ -624,7 +636,7 @@ try {{
 }}
 """
     b64_cmd = base64.b64encode(wrapper.encode("utf-16-le")).decode("ascii")
-    cmd = f'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {b64_cmd}'
+    cmd = f'"{ps_exe}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {b64_cmd}'
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
 
 
@@ -871,7 +883,7 @@ class ModernAdminApp(ctk.CTk):
 
         ctk.CTkLabel(config_card, text="Client Password:", font=ctk.CTkFont(weight="bold")).grid(row=0, column=2, padx=10, pady=6, sticky="w")
         self.pass_entry = ctk.CTkEntry(config_card, width=160, show="*")
-        self.pass_entry.insert(0, self.config_data.get("pass", ""))
+        self.pass_entry.insert(0, self.config_data.get("pass", "smarts"))
         self.pass_entry.grid(row=0, column=3, padx=5, pady=6)
 
         ctk.CTkButton(
@@ -1013,7 +1025,7 @@ class ModernAdminApp(ctk.CTk):
     def verify_admin_credential(self, user, password):
         cfg = self.config_data
         if (user.strip().lower() == str(cfg.get("user", "admin")).strip().lower()
-                and password == cfg.get("pass", "")):
+                and password == cfg.get("pass", "smarts")):
             self.log("[LOGIN] Authenticated with the stored administrator credential.")
             return True
 
@@ -1134,7 +1146,7 @@ class ModernAdminApp(ctk.CTk):
 
         cfg = {
             "user": self.user_entry.get().strip() if hasattr(self, 'user_entry') else "admin",
-            "pass": self.pass_entry.get().strip() if hasattr(self, 'pass_entry') else "",
+            "pass": self.pass_entry.get().strip() if hasattr(self, 'pass_entry') else "smarts",
             "target_mode": self.target_mode_var.get() if hasattr(self, 'target_mode_var') else "ip_range",
             "only_online": self.only_online_var.get() if hasattr(self, 'only_online_var') else False,
             "subnet": self.subnet_entry.get().strip() if hasattr(self, 'subnet_entry') else "172.16.9.",
@@ -1825,61 +1837,93 @@ Write-Output "WIPED: $deleted items | LOCKED BY OS: $locked items"
             command=lambda: self.run_concurrent_task(self.worker_flush_dns)
         ).pack(side="left", expand=True, padx=6)
 
-    def _build_popup_ui_b64(self, msg_text, title="SMARTS LAB - SYSTEM ADMINISTRATOR NOTICE"):
+    def _stage_popup_ps1_on_client(self, target, user, password, script_filename, msg_text, title):
+        """Writes the popup .ps1 file via C$ share so WinRM command lines stay short."""
         safe_msg = msg_text.replace("'", "''")
         safe_title = title.replace("'", "''")
-        ui_script = f"""
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-$form = New-Object System.Windows.Forms.Form
-$form.Text = '{safe_title}'
-$form.Size = New-Object System.Drawing.Size(960, 340)
-$form.StartPosition = 'CenterScreen'
-$form.TopMost = $true
-$form.FormBorderStyle = 'FixedDialog'
-$form.MaximizeBox = $false
-$form.MinimizeBox = $false
-$label = New-Object System.Windows.Forms.Label
-$label.Text = '{safe_msg}'
-$label.Font = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold)
-$label.Dock = 'Top'
-$label.Height = 195
-$label.TextAlign = 'MiddleCenter'
-$label.ForeColor = 'DarkRed'
-$button = New-Object System.Windows.Forms.Button
-$button.Text = 'I Understand - Acknowledge'
-$button.Font = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
-$button.Size = New-Object System.Drawing.Size(340, 48)
-$button.Location = New-Object System.Drawing.Point(305, 215)
-$button.Add_Click({{ $form.Close() }})
-$form.Controls.Add($label)
-$form.Controls.Add($button)
-$form.ShowDialog() | Out-Null
-"""
-        return base64.b64encode(ui_script.encode("utf-16-le")).decode("ascii")
+        lines = [
+            "Add-Type -AssemblyName System.Windows.Forms",
+            "Add-Type -AssemblyName System.Drawing",
+            "$form = New-Object System.Windows.Forms.Form",
+            f"$form.Text = '{safe_title}'",
+            "$form.Size = New-Object System.Drawing.Size(960, 340)",
+            "$form.StartPosition = 'CenterScreen'",
+            "$form.TopMost = $true",
+            "$form.FormBorderStyle = 'FixedDialog'",
+            "$form.MaximizeBox = $false",
+            "$form.MinimizeBox = $false",
+            "$label = New-Object System.Windows.Forms.Label",
+            f"$label.Text = '{safe_msg}'",
+            "$label.Font = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold)",
+            "$label.Dock = 'Top'",
+            "$label.Height = 195",
+            "$label.TextAlign = 'MiddleCenter'",
+            "$label.ForeColor = 'DarkRed'",
+            "$button = New-Object System.Windows.Forms.Button",
+            "$button.Text = 'I Understand - Acknowledge'",
+            "$button.Font = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)",
+            "$button.Size = New-Object System.Drawing.Size(340, 48)",
+            "$button.Location = New-Object System.Drawing.Point(305, 215)",
+            "$button.Add_Click({ $form.Close() })",
+            "$form.Controls.Add($label)",
+            "$form.Controls.Add($button)",
+            "$form.ShowDialog() | Out-Null",
+        ]
+        ui_script = "\r\n".join(lines) + "\r\n"
+        share = f"\\\\{target}\\c$"
+        full_user = f"{target}\\{user}" if "\\" not in user else user
+        res_net = subprocess.run(f'net use "{share}" "{password}" /user:"{full_user}"', shell=True, capture_output=True)
+        if res_net.returncode != 0:
+            return False, "SMB C$ connection failed"
+        try:
+            pub_dir = os.path.join(share, "Users", "Public")
+            os.makedirs(pub_dir, exist_ok=True)
+            local_ps = os.path.join(pub_dir, script_filename)
+            with open(local_ps, "w", encoding="utf-8") as f:
+                f.write(ui_script)
+            return True, f"C:\\Users\\Public\\{script_filename}"
+        except Exception as e:
+            return False, str(e)
+        finally:
+            subprocess.run(f'net use "{share}" /delete /y', shell=True, capture_output=True)
 
-    def worker_send_msg(self, target, user, password):
-        msg_text = self.inp("msg")
-        if not msg_text:
-            return
+    def _run_remote_interactive_popup(self, target, user, password, task_name, script_filename, msg_text, title, timeout=45):
+        staged, remote_ps_path_or_err = self._stage_popup_ps1_on_client(
+            target, user, password, script_filename, msg_text, title
+        )
+        if not staged:
+            return subprocess.CompletedProcess(args="", returncode=1, stdout="", stderr=remote_ps_path_or_err)
 
-        ui_b64 = self._build_popup_ui_b64(msg_text)
         ps_block = f"""
 $loggedOnUser = (Get-CimInstance -ClassName Win32_ComputerSystem).UserName
 if ([string]::IsNullOrWhiteSpace($loggedOnUser)) {{
     Write-Output "NO_USER"
     exit 0
 }}
-Unregister-ScheduledTask -TaskName "LabAdminVIT_Msg" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
-$Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -EncodedCommand {ui_b64}"
+Unregister-ScheduledTask -TaskName "{task_name}" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+$Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -STA -ExecutionPolicy Bypass -File {remote_ps_path_or_err}"
 $Principal = New-ScheduledTaskPrincipal -UserId $loggedOnUser -LogonType Interactive
-Register-ScheduledTask -TaskName "LabAdminVIT_Msg" -Action $Action -Principal $Principal -Force | Out-Null
-Start-ScheduledTask -TaskName "LabAdminVIT_Msg"
-Start-Sleep -Seconds 2
-Unregister-ScheduledTask -TaskName "LabAdminVIT_Msg" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+Register-ScheduledTask -TaskName "{task_name}" -Action $Action -Principal $Principal -Force | Out-Null
+Start-ScheduledTask -TaskName "{task_name}"
+Start-Sleep -Seconds 3
+Unregister-ScheduledTask -TaskName "{task_name}" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
 Write-Output "SENT:$loggedOnUser"
 """
-        res = invoke_winrm(target, user, password, ps_block, timeout=45)
+        return invoke_winrm(target, user, password, ps_block, timeout=timeout)
+
+    def worker_send_msg(self, target, user, password):
+        msg_text = self.inp("msg")
+        if not msg_text:
+            return
+
+        res = self._run_remote_interactive_popup(
+            target, user, password,
+            task_name="LabAdminVIT_Msg",
+            script_filename="LabAdminVIT_Popup.ps1",
+            msg_text=msg_text,
+            title="SMARTS LAB - SYSTEM ADMINISTRATOR NOTICE",
+            timeout=45
+        )
         out = (res.stdout or "").strip()
         if res.returncode == 0 and "SENT:" in out:
             self.log(f"[MSG SUCCESS] Displayed interactive popup on {target} ({out.split(':', 1)[1]})")
@@ -2231,13 +2275,20 @@ Write-Output "LOGOFF_OK:$loggedOnUser"
         b64_url = base64.b64encode(url.encode("utf-16-le")).decode("ascii")
         if "Chrome" in browser_choice:
             proc_kill = "chrome"
-            exe_name = "chrome.exe"
-            args_expr = f'--kiosk --incognito --no-first-run --no-default-browser-check --user-data-dir="C:\\Temp\\ChromeKiosk" "$url"'
+            candidates = [
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            ]
+            flag_template = '--kiosk --incognito --no-first-run --no-default-browser-check --user-data-dir="C:\Temp\ChromeKiosk" "{URL}"'
         else:
             proc_kill = "msedge"
-            exe_name = "msedge.exe"
-            args_expr = f'--kiosk "$url" --edge-kiosk-type=fullscreen --no-first-run --user-data-dir="C:\\Temp\\EdgeKiosk"'
+            candidates = [
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            ]
+            flag_template = '--kiosk "{URL}" --edge-kiosk-type=fullscreen --no-first-run --user-data-dir="C:\Temp\EdgeKiosk"'
 
+        cand_ps = ", ".join(f"'{c}'" for c in candidates)
         ps_block = f"""
 $loggedOnUser = (Get-CimInstance -ClassName Win32_ComputerSystem).UserName
 if ([string]::IsNullOrWhiteSpace($loggedOnUser)) {{
@@ -2245,15 +2296,23 @@ if ([string]::IsNullOrWhiteSpace($loggedOnUser)) {{
     exit 0
 }}
 $url = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{b64_url}'))
+$exePath = @({cand_ps}) | Where-Object {{ Test-Path $_ }} | Select-Object -First 1
+if (-not $exePath) {{
+    Write-Output "BROWSER_NOT_FOUND"
+    exit 1
+}}
 Stop-Process -Name "{proc_kill}" -Force -ErrorAction SilentlyContinue
-Unregister-ScheduledTask -TaskName "LabAdminVIT_ExamKiosk" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+Start-Sleep -Milliseconds 500
+$argsLine = '{flag_template}'.Replace('{{URL}}', $url)
+$batPath = "C:\\Users\\Public\\LabAdminVIT_Kiosk.bat"
+"@echo off`r`nstart `"`" `"$exePath`" $argsLine" | Set-Content -Path $batPath -Encoding ASCII -Force
 
-$taskArgs = "/c start `"`" `"{exe_name}`" {args_expr}"
-$Action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $taskArgs
+Unregister-ScheduledTask -TaskName "LabAdminVIT_ExamKiosk" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+$Action = New-ScheduledTaskAction -Execute $batPath
 $Principal = New-ScheduledTaskPrincipal -UserId $loggedOnUser -LogonType Interactive
 Register-ScheduledTask -TaskName "LabAdminVIT_ExamKiosk" -Action $Action -Principal $Principal -Force | Out-Null
 Start-ScheduledTask -TaskName "LabAdminVIT_ExamKiosk"
-Start-Sleep -Seconds 2
+Start-Sleep -Seconds 4
 Unregister-ScheduledTask -TaskName "LabAdminVIT_ExamKiosk" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
 Write-Output "KIOSK_OK:$loggedOnUser"
 """
@@ -2263,6 +2322,8 @@ Write-Output "KIOSK_OK:$loggedOnUser"
             self.log(f"[KIOSK SUCCESS] Launched {browser_choice} ({url}) on {target} ({out.split(':', 1)[1]})")
         elif "NO_USER" in out:
             self.log(f"[KIOSK SKIPPED] No user logged in on {target}")
+        elif "BROWSER_NOT_FOUND" in out:
+            self.log(f"[KIOSK ERROR] Browser executable not found on {target}")
         else:
             self.log(f"[KIOSK ERROR] Failed on {target}: {(clean_ps_error(res.stderr) or out)[:250]}")
 
@@ -2549,7 +2610,13 @@ Write-Output "$free|$total"
         except ValueError:
             delay_sec = 300
         msg_text = self.inp("shutdown_msg", "Lab session ending soon. Please save your work.")
-        ui_b64 = self._build_popup_ui_b64(msg_text, title="SMARTS LAB - SYSTEM SHUTDOWN WARNING")
+        staged, remote_ps_path_or_err = self._stage_popup_ps1_on_client(
+            target, user, password, "LabAdminVIT_ShutdownPopup.ps1",
+            msg_text, "SMARTS LAB - SYSTEM SHUTDOWN WARNING"
+        )
+        if not staged:
+            self.log(f"[SHUTDOWN TIMER ERROR] Failed on {target}: {remote_ps_path_or_err}")
+            return
 
         ps_block = f"""
 shutdown.exe /s /t {delay_sec} /f /c "Automated Lab Shutdown"
@@ -2559,11 +2626,11 @@ if ([string]::IsNullOrWhiteSpace($loggedOnUser)) {{
     exit 0
 }}
 Unregister-ScheduledTask -TaskName "LabAdminVIT_ShutdownMsg" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
-$Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -EncodedCommand {ui_b64}"
+$Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -STA -ExecutionPolicy Bypass -File {remote_ps_path_or_err}"
 $Principal = New-ScheduledTaskPrincipal -UserId $loggedOnUser -LogonType Interactive
 Register-ScheduledTask -TaskName "LabAdminVIT_ShutdownMsg" -Action $Action -Principal $Principal -Force | Out-Null
 Start-ScheduledTask -TaskName "LabAdminVIT_ShutdownMsg"
-Start-Sleep -Seconds 2
+Start-Sleep -Seconds 3
 Unregister-ScheduledTask -TaskName "LabAdminVIT_ShutdownMsg" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
 Write-Output "TIMER_AND_POPUP:$loggedOnUser"
 """
@@ -2907,7 +2974,7 @@ if ($LASTEXITCODE -eq 0) {
 
     def capture_remote_screenshot(self, target):
         user = self.user_entry.get().strip() if hasattr(self, 'user_entry') else "admin"
-        password = self.pass_entry.get().strip() if hasattr(self, 'pass_entry') else ""
+        password = self.pass_entry.get().strip() if hasattr(self, 'pass_entry') else "smarts"
 
         screenshots_dir = os.path.join(EXE_DIR, "Screenshots")
         os.makedirs(screenshots_dir, exist_ok=True)
@@ -3142,30 +3209,20 @@ try {
         if not msg_text:
             return
 
-        ui_b64 = self._build_popup_ui_b64(msg_text)
-        ps_block = f"""
-$loggedOnUser = (Get-CimInstance -ClassName Win32_ComputerSystem).UserName
-if ([string]::IsNullOrWhiteSpace($loggedOnUser)) {{
-    Write-Output "NO_USER"
-    exit 0
-}}
-Unregister-ScheduledTask -TaskName "LabAdminVIT_SchedMsg" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
-$Action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -EncodedCommand {ui_b64}"
-$Principal = New-ScheduledTaskPrincipal -UserId $loggedOnUser -LogonType Interactive
-Register-ScheduledTask -TaskName "LabAdminVIT_SchedMsg" -Action $Action -Principal $Principal -Force | Out-Null
-Start-ScheduledTask -TaskName "LabAdminVIT_SchedMsg"
-Start-Sleep -Seconds 2
-Unregister-ScheduledTask -TaskName "LabAdminVIT_SchedMsg" -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
-Write-Output "SENT:$loggedOnUser"
-"""
-        res = invoke_winrm(target, user, password, ps_block, timeout=45)
+        res = self._run_remote_interactive_popup(
+            target, user, password,
+            task_name="LabAdminVIT_SchedMsg",
+            script_filename="LabAdminVIT_SchedPopup.ps1",
+            msg_text=msg_text,
+            title="SMARTS LAB - SYSTEM ADMINISTRATOR NOTICE",
+            timeout=45
+        )
         out = (res.stdout or "").strip()
         if res.returncode == 0 and "SENT:" in out:
             self.log(f"[SCHEDULER MSG] Popup displayed on {target}")
         else:
             self.log(f"[SCHEDULER MSG] Skipped/Failed on {target}: {out}")
 
-    # ---------------- CONCURRENT EXECUTION HELPER & PROGRESS ----------------
     def run_concurrent_task(self, target_worker_fn, needs_temp_hosts=False, bypass_confirm=False, sched_msg=None):
         if not self._on_main_thread():
             self.ui(self.run_concurrent_task, target_worker_fn, needs_temp_hosts, bypass_confirm, sched_msg)

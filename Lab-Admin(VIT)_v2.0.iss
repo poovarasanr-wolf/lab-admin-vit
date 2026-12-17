@@ -1,8 +1,8 @@
-; Inno Setup Script for Lab-Admin(VIT) v2.0 (WinRM  Edition)
+; Inno Setup Script for Lab-Admin(VIT) v2.0 (WinRM Workgroup Edition)
 #define MyAppName "Lab-Admin (VIT)"
 #define MyAppVersion "2.0"
 #define MyAppPublisher "POOVARASAN R - SMARTS LAB (VIT Chennai)"
-#define MyAppExeName "Lab-Admin (VIT).exe"
+#define MyAppExeName "Lab-Admin(VIT).exe"
 #define MyAppIconName "Lab-Admin-VIT1.ico"
 
 [Setup]
@@ -37,4 +37,4 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppIconName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent runascurrentuser
